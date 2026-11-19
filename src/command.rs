@@ -112,7 +112,12 @@ async fn is_executable(path: &Path) -> bool {
 }
 
 pub async fn run_output(program: &str, args: &[&str]) -> io::Result<Output> {
-    command(program).await.args(args).output().await
+    command(program)
+        .await
+        .args(args)
+        .kill_on_drop(true)
+        .output()
+        .await
 }
 
 pub async fn run_capture(program: &str, args: &[&str]) -> io::Result<(i32, String)> {

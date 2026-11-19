@@ -245,6 +245,18 @@ pub async fn confirm_default_yes(prompt: &str) -> Option<bool> {
     default_yes_from_read(read_prompt_line(&mut stdin).await)
 }
 
+pub async fn confirm_retry_checks() -> bool {
+    let mut stdout = tokio::io::stdout();
+    if write_prompt(&mut stdout, "重新检查超时的目标？ [y/N]: ")
+        .await
+        .is_err()
+    {
+        return false;
+    }
+    let mut stdin = BufReader::new(tokio::io::stdin());
+    matches!(read_prompt_line(&mut stdin).await, Ok(Some(answer)) if matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes"))
+}
+
 fn default_yes_from_read(result: io::Result<Option<String>>) -> Option<bool> {
     result
         .ok()

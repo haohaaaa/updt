@@ -22,8 +22,10 @@ use crate::flow::check::{
 };
 use crate::flow::interactive::{offer_install_cargo_binstall, offer_install_cargo_update};
 use crate::output::{color_bold, ok_text, print_section, warn_text};
-use crate::profile::parse_profile;
-use crate::selection::{print_pending_updates, resolve_cli_selection, select_targets};
+use crate::profile::{interactive_terminal, parse_profile};
+use crate::selection::{
+    confirm_retry_checks, print_pending_updates, resolve_cli_selection, select_targets,
+};
 use crate::state::{AppState, profile_name};
 use crate::upgrade::upgrade_selected;
 
@@ -47,9 +49,44 @@ async fn run_app() -> i32 {
     let mut ctx = RunContext::new(requested_updates(&cli)).await;
     print_text_header(&ctx);
     run_checks_for_context(&mut ctx).await;
+    retry_timed_out_checks(&mut ctx.state).await;
+    let cargo_was_timed_out = ctx
+        .state
+        .timed_out_checks
+        .iter()
+        .any(|target| target == "cargo");
     offer_install_cargo_update(&mut ctx.state).await;
+    if !cargo_was_timed_out
+        && ctx
+            .state
+            .timed_out_checks
+            .iter()
+            .any(|target| target == "cargo")
+    {
+        retry_timed_out_checks(&mut ctx.state).await;
+    }
     offer_install_cargo_binstall(&ctx.state).await;
     finish_after_checks(&mut ctx).await
+}
+
+async fn retry_timed_out_checks(state: &mut AppState) {
+    while !state.timed_out_checks.is_empty() && interactive_terminal() {
+        let labels = state
+            .timed_out_checks
+            .iter()
+            .map(|target| crate::state::target_label(target))
+            .collect::<Vec<_>>()
+            .join(", ");
+        println!(
+            "{}",
+            warn_text(&format!("以下目标检查超时，更新状态未知: {labels}"))
+        );
+        if !confirm_retry_checks().await {
+            break;
+        }
+        let targets = state.timed_out_checks.clone();
+        run_checks_plain(state, &targets).await;
+    }
 }
 
 impl RunContext {
@@ -132,10 +169,10 @@ async fn finish_after_checks(ctx: &mut RunContext) -> i32 {
         return no_upgrades_exit_code(&ctx.state);
     }
 
-    if any_check_failed(&ctx.state) {
+    if any_check_failed(&ctx.state) || !ctx.state.timed_out_checks.is_empty() {
         println!(
             "{}",
-            warn_text("部分目标检查失败，以下仅包含已检测到的更新；详情见上方日志.")
+            warn_text("部分目标检查失败或超时，以下仅包含已检测到的更新；详情见上方日志.")
         );
     }
     print_pending_updates(&ctx.state, &upgradable_targets);
@@ -143,23 +180,47 @@ async fn finish_after_checks(ctx: &mut RunContext) -> i32 {
         print_section("选择要升级的目标");
     }
     let selected_targets = select_after_checks(ctx, &upgradable_targets).await;
-    selected_upgrade_exit_code(&ctx.state, &selected_targets).await
+    let code = selected_upgrade_exit_code(&ctx.state, &selected_targets).await;
+    if !ctx.state.timed_out_checks.is_empty() {
+        1
+    } else {
+        code
+    }
 }
 
 fn no_upgrades_exit_code(state: &AppState) -> i32 {
     print_section("汇总");
-    println!("{}", ok_text("没有可升级项."));
-    if any_check_failed(state) {
-        println!("{}", warn_text("但有检查失败, 请根据上方日志排查."));
+    if any_check_failed(state) || !state.timed_out_checks.is_empty() {
+        println!(
+            "{}",
+            warn_text("没有检测到可升级项，但部分检查失败或超时，更新状态未知.")
+        );
         1
     } else {
+        println!("{}", ok_text("没有可升级项."));
         0
     }
 }
 
 async fn select_after_checks(ctx: &RunContext, upgradable_targets: &[String]) -> Vec<String> {
     if !ctx.requested_updates.is_empty() {
-        return resolve_cli_selection(&ctx.requested_updates, upgradable_targets);
+        let requested: Vec<String> = ctx
+            .requested_updates
+            .iter()
+            .filter(|target| {
+                if ctx.state.timed_out_checks.contains(target) {
+                    println!(
+                        "[cli] {} 检查超时，更新状态未知，已跳过.",
+                        crate::state::target_label(target)
+                    );
+                    false
+                } else {
+                    true
+                }
+            })
+            .cloned()
+            .collect();
+        return resolve_cli_selection(&requested, upgradable_targets);
     }
     select_targets(&ctx.state, upgradable_targets).await
 }

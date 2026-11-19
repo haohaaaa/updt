@@ -1,25 +1,19 @@
 use std::io;
 
-use crate::checks::{check_cargo_quiet, merge_check_result};
 use crate::command::run_inherit;
-use crate::flow::check::{cargo_binstall_missing, cargo_update_missing};
+use crate::flow::check::{cargo_binstall_missing, cargo_update_missing, run_checks_plain};
 use crate::output::{err_text, print_exit_signal_message, print_section, warn_text};
-use crate::profile::{interactive_terminal, parse_profile};
+use crate::profile::interactive_terminal;
 use crate::selection::confirm_default_yes;
-use crate::state::{AppState, section_title};
+use crate::state::AppState;
 
-async fn recheck_cargo_after_update_install(state: &mut AppState) -> Vec<String> {
+async fn recheck_cargo_after_update_install(state: &mut AppState) {
     state.cargo.has_updates = false;
     state.cargo.check_failed = false;
     state.cargo.updater_installed = false;
     state.cargo.updatable_packages.clear();
 
-    let mut logs = Vec::new();
-    let mut local = AppState::default();
-    parse_profile(&mut local).await;
-    check_cargo_quiet(&mut local, &mut logs).await;
-    merge_check_result(state, "cargo", local);
-    logs
+    run_checks_plain(state, &["cargo".to_string()]).await;
 }
 
 pub async fn offer_install_cargo_update(state: &mut AppState) {
@@ -90,17 +84,9 @@ async fn handle_cargo_update_install_text_result(
 ) {
     if let Ok(true) = install_result {
         println!("[cargo] cargo-update 安装完成, 正在重新检查 cargo.");
-        let logs = recheck_cargo_after_update_install(state).await;
-        print_section(section_title("cargo"));
-        print_lines(logs);
+        recheck_cargo_after_update_install(state).await;
         return;
     }
     state.cargo.check_failed = true;
     println!("{}", err_text("[cargo] cargo-update 安装失败."));
-}
-
-fn print_lines(lines: Vec<String>) {
-    for line in lines {
-        println!("{line}");
-    }
 }

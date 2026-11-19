@@ -1,6 +1,7 @@
 use crossterm::style::Color as TermColor;
 use indicatif::{ProgressBar, ProgressDrawTarget, ProgressFinish, ProgressStyle};
 use std::collections::HashMap;
+use std::future::Future;
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
@@ -23,6 +24,23 @@ enum CheckEvent {
     },
 }
 
+const CHECK_TIMEOUT: Duration = Duration::from_secs(60);
+
+enum CheckOutcome {
+    Completed(Box<CheckResult>),
+    TimedOut(String),
+}
+
+async fn check_with_timeout<F>(target: String, timeout: Duration, check: F) -> CheckOutcome
+where
+    F: Future<Output = CheckResult>,
+{
+    match tokio::time::timeout(timeout, check).await {
+        Ok(result) => CheckOutcome::Completed(Box::new(result)),
+        Err(_) => CheckOutcome::TimedOut(target),
+    }
+}
+
 pub fn resolve_check_targets(state: &AppState, requested: &[String]) -> Vec<String> {
     if requested.is_empty() {
         TARGET_IDS
@@ -43,7 +61,7 @@ pub fn resolve_check_targets(state: &AppState, requested: &[String]) -> Vec<Stri
 
 fn spawn_check_workers(
     targets: &[String],
-) -> (JoinSet<CheckResult>, mpsc::UnboundedReceiver<CheckEvent>) {
+) -> (JoinSet<CheckOutcome>, mpsc::UnboundedReceiver<CheckEvent>) {
     let mut set = JoinSet::new();
     let (tx, rx) = mpsc::unbounded_channel::<CheckEvent>();
     for target in targets {
@@ -51,10 +69,13 @@ fn spawn_check_workers(
         let tx_task = tx.clone();
         set.spawn(async move {
             let _ = tx_task.send(CheckEvent::Started(t.clone()));
-            let result = run_single_check(&t).await;
-            let (kind, summary) = summarize_target_status(&t, &result.state);
+            let result = check_with_timeout(t.clone(), CHECK_TIMEOUT, run_single_check(&t)).await;
+            let (kind, summary) = match &result {
+                CheckOutcome::Completed(result) => summarize_target_status(&t, &result.state),
+                CheckOutcome::TimedOut(_) => (MsgKind::Warn, "超时（60 秒），已跳过"),
+            };
             let _ = tx_task.send(CheckEvent::Finished {
-                target: t,
+                target: t.clone(),
                 kind,
                 summary,
             });
@@ -67,13 +88,32 @@ fn spawn_check_workers(
 
 async fn finish_check_workers(
     state: &mut AppState,
-    mut handles: JoinSet<CheckResult>,
+    mut handles: JoinSet<CheckOutcome>,
 ) -> HashMap<String, Vec<String>> {
     let mut logs_map: HashMap<String, Vec<String>> = HashMap::new();
     while let Some(joined) = handles.join_next().await {
-        if let Ok(result) = joined {
-            merge_check_result(state, &result.target, result.state);
-            logs_map.insert(result.target, result.logs);
+        match joined {
+            Ok(CheckOutcome::Completed(result)) => {
+                state
+                    .timed_out_checks
+                    .retain(|target| target != &result.target);
+                merge_check_result(state, &result.target, result.state);
+                logs_map.insert(result.target, result.logs);
+            }
+            Ok(CheckOutcome::TimedOut(target)) => {
+                if !state.timed_out_checks.contains(&target) {
+                    state.timed_out_checks.push(target.clone());
+                }
+                logs_map.insert(
+                    target.clone(),
+                    vec![log_pkg_line(
+                        &target,
+                        "检查超过 60 秒，已跳过；更新状态未知.",
+                        MsgKind::Warn,
+                    )],
+                );
+            }
+            Err(err) => eprintln!("[check] 检查任务异常: {err}"),
         }
     }
     logs_map
@@ -236,9 +276,57 @@ fn summarize_checked_target_status(
 
 #[cfg(test)]
 mod tests {
-    use super::summarize_target_status;
+    use super::{check_with_timeout, finish_check_workers, summarize_target_status};
+    use crate::checks::CheckResult;
     use crate::output::MsgKind;
     use crate::state::AppState;
+    use std::time::Duration;
+    use tokio::task::JoinSet;
+
+    #[tokio::test]
+    async fn timeout_does_not_block_other_results_and_retry_clears_it() {
+        let mut workers = JoinSet::new();
+        workers.spawn(check_with_timeout(
+            "npm".into(),
+            Duration::from_millis(10),
+            std::future::pending(),
+        ));
+        let mut checked = AppState::default();
+        checked.rustup.has_updates = true;
+        workers.spawn(check_with_timeout(
+            "rustup".into(),
+            Duration::from_secs(1),
+            async move {
+                CheckResult {
+                    target: "rustup".into(),
+                    state: checked,
+                    logs: vec![],
+                }
+            },
+        ));
+        let mut state = AppState::default();
+        finish_check_workers(&mut state, workers).await;
+        assert_eq!(state.timed_out_checks, ["npm"]);
+        assert!(state.rustup.has_updates);
+
+        let mut retry = JoinSet::new();
+        let mut checked = AppState::default();
+        checked.npm.has_updates = true;
+        retry.spawn(check_with_timeout(
+            "npm".into(),
+            Duration::from_secs(1),
+            async move {
+                CheckResult {
+                    target: "npm".into(),
+                    state: checked,
+                    logs: vec![],
+                }
+            },
+        ));
+        finish_check_workers(&mut state, retry).await;
+        assert!(state.timed_out_checks.is_empty());
+        assert!(state.npm.has_updates);
+    }
 
     #[test]
     fn summarize_target_status_reports_skipped_unknown_and_updates() {
