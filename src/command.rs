@@ -98,16 +98,13 @@ async fn is_executable(path: &Path) -> bool {
     let Ok(meta) = fs::metadata(path).await else {
         return false;
     };
-    if !meta.is_file() {
-        return false;
-    }
     #[cfg(unix)]
     {
-        meta.permissions().mode() & 0o111 != 0
+        meta.is_file() && meta.permissions().mode() & 0o111 != 0
     }
     #[cfg(not(unix))]
     {
-        true
+        meta.is_file()
     }
 }
 
@@ -222,9 +219,17 @@ pub async fn run_cargo_install_update_capture(args: &[&str]) -> io::Result<(i32,
 }
 
 pub async fn run_cargo_install_update_inherit(args: &[&str]) -> io::Result<bool> {
-    let mut proxy_args = vec!["install-update", "--locked"];
-    proxy_args.extend_from_slice(args);
-    run_inherit("cargo-install-update", &proxy_args).await
+    let mut update = command("cargo-install-update").await;
+    update.args(["install-update", "--locked"]).args(args);
+    if update.status().await?.success() {
+        return Ok(true);
+    }
+
+    // An explicit installer bypasses binstall while keeping cargo-update's package settings.
+    println!("[cargo] 升级失败，改用本机编译重试。");
+    let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let status = update.arg("--install-cargo").arg(cargo).status().await?;
+    Ok(status.success())
 }
 
 #[cfg(test)]

@@ -121,7 +121,7 @@ cargo install cargo-update
 Target-specific notes:
 
 - `cargo` checks require `cargo-install-update` in `PATH`.
-- `cargo-binstall` is recommended for faster binary installation of cargo-managed tools, except on Android (Termux).
+- `cargo-binstall` is recommended for faster binary installation of cargo-managed tools, except on Android (Termux). If a Cargo update fails, `updt` retries the selected packages with local compilation, including its own update.
 - `dnf` checks require support for `dnf check-update --json` (DNF5).
 - `dnf` upgrades refresh repository metadata with `--refresh` so the elevated command sees current updates.
 - `dnf` upgrades use `sudo`, with authentication handled in the terminal.

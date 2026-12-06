@@ -1431,9 +1431,18 @@ function Invoke-UpdtFinalUpdate {{
         ));
     }
     if let Some(pkg) = self_pkg {
+        let pkg = ps_single_quote(pkg);
         script.push_str(&format!(
-            "Invoke-UpdtFinalUpdate -Label 'cargo (updt self-update)' -Command {{ & 'cargo' 'install-update' '--locked' '{}' }}\n",
-            ps_single_quote(pkg)
+            r#"Invoke-UpdtFinalUpdate -Label 'cargo (updt self-update)' -Command {{
+    & 'cargo' 'install-update' '--locked' '{pkg}'
+    if ($LASTEXITCODE -ne 0) {{
+        Write-Host 'Cargo update failed. Retrying with a local build...'
+        $installCargo = $env:CARGO
+        if ($null -eq $installCargo) {{ $installCargo = 'cargo' }}
+        & 'cargo' 'install-update' '--locked' '{pkg}' '--install-cargo' $installCargo
+    }}
+}}
+"#
         ));
     }
     script.push_str(
@@ -1536,6 +1545,7 @@ function cargo {{
     Write-Output ('CARGO:' + ($args -join '|'))
     $global:LASTEXITCODE = 0
 }}
+$env:CARGO = 'cargo'
 function Read-Host {{}}
 {overrides}
 {script}"#
@@ -1589,6 +1599,7 @@ function Read-Host {{}}
             let cargo = stdout.find("CARGO:install-update|--locked|updt").unwrap();
             assert!(wait < local && local < global && global < cargo, "{stdout}");
             assert!(stdout.contains("All final updates completed."));
+            assert_eq!(stdout.matches("CARGO:").count(), 1, "{stdout}");
         }
 
         #[test]
@@ -1618,6 +1629,49 @@ function Read-Host {{}}
             assert!(stdout.contains("CARGO:install-update|--locked|updt"));
             assert!(stdout.contains("[OK] cargo (updt self-update)"));
             assert!(!stdout.contains("All final updates completed."));
+        }
+
+        #[test]
+        fn retries_failed_self_update_with_local_build() {
+            let script = windows_final_update_script(123, &[], Some("updt"));
+            let output = run_script(
+                &script,
+                r#"$env:CARGO = 'C:\Custom Toolchain\cargo.exe'
+function cargo {
+    Write-Output ('CARGO:' + ($args -join '|'))
+    if ($args -contains '--install-cargo') { $global:LASTEXITCODE = 0 }
+    else { $global:LASTEXITCODE = 7 }
+}"#,
+            );
+            let stdout = String::from_utf8_lossy(&output.stdout);
+
+            assert!(output.status.success(), "{output:?}");
+            let first = stdout
+                .lines()
+                .position(|line| line == "CARGO:install-update|--locked|updt")
+                .unwrap();
+            let retry = stdout
+                .lines()
+                .position(|line| {
+                    line == r"CARGO:install-update|--locked|updt|--install-cargo|C:\Custom Toolchain\cargo.exe"
+                })
+                .unwrap();
+            assert!(first < retry, "{stdout}");
+            assert!(stdout.contains("[OK] cargo (updt self-update)"));
+        }
+
+        #[test]
+        fn reports_failed_self_update_when_local_build_also_fails() {
+            let script = windows_final_update_script(123, &[], Some("updt"));
+            let output = run_script(
+                &script,
+                "function cargo { Write-Output ('CARGO:' + ($args -join '|')); $global:LASTEXITCODE = 7 }",
+            );
+            let stdout = String::from_utf8_lossy(&output.stdout);
+
+            assert_eq!(output.status.code(), Some(1), "{output:?}");
+            assert!(stdout.contains("CARGO:install-update|--locked|updt|--install-cargo|cargo"));
+            assert!(stdout.contains("[FAILED] cargo (updt self-update)"));
         }
 
         #[test]
