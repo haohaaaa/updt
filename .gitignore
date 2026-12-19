@@ -1,3 +1,4 @@
 /target
 .vscode
 lcov.info
+/node_modules

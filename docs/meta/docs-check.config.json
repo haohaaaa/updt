@@ -1,0 +1,12 @@
+{
+  "files": [
+    "AGENTS.md",
+    "README.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "CODE_OF_CONDUCT.md"
+  ],
+  "directories": [
+    "docs"
+  ]
+}

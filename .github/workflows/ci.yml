@@ -7,6 +7,30 @@ on:
     branches: [master]
 
 jobs:
+  docs:
+    name: Documentation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Install documentation dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check documentation
+        run: |
+          pnpm docs:check
+          pnpm typecheck:docs
+          pnpm test:docs
+
   rust:
     name: Rust (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

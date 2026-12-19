@@ -23,6 +23,17 @@ cargo fmt --check
 cargo clippy --all-targets --all-features -- -D warnings
 ```
 
+For documentation changes, install Node.js 24 or later and pnpm, then run:
+
+```bash
+pnpm install --frozen-lockfile
+pnpm docs:check
+pnpm typecheck:docs
+pnpm test:docs
+```
+
+See the [development guide](docs/DEVELOPMENT.md) and [documentation architecture](docs/meta/document-architecture.md) for document placement and specification tasks.
+
 ## Pull Requests
 
 - Keep changes focused on one behavior or platform area.

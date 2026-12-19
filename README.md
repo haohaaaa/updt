@@ -93,6 +93,8 @@ updt fish
 | `pacman` | pacman packages | Arch Linux profile |
 | `pkg` | Termux packages | Termux profile |
 
+Homebrew checks and upgrades use the default non-greedy behavior. Casks marked as self-updating are normally skipped; use `brew upgrade --greedy` separately if you want Homebrew to include them. Homebrew environment settings can affect its behavior.
+
 Windows system package managers `winget` and `choco` are intentionally unsupported.
 
 ## Platform Defaults
@@ -198,24 +200,7 @@ Save or source the generated script according to your shell's completion setup. 
 
 ## Development
 
-Build the project:
-
-```bash
-cargo build
-```
-
-Run tests:
-
-```bash
-cargo test
-```
-
-Run formatting and lint checks before opening a pull request:
-
-```bash
-cargo fmt --check
-cargo clippy --all-targets --all-features -- -D warnings
-```
+See the [development guide](docs/DEVELOPMENT.md) for the code layout, checks, and documentation workflow.
 
 ## Contributing
 
