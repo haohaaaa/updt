@@ -33,3 +33,26 @@ pub fn build_cli() -> ClapCommand {
                 ),
         )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::build_cli;
+
+    #[test]
+    fn update_targets_accept_space_and_comma_separators() {
+        for args in [
+            vec!["updt", "update", "npm", "cargo"],
+            vec!["updt", "update", "npm,cargo"],
+        ] {
+            let matches = build_cli().try_get_matches_from(args).unwrap();
+            let targets: Vec<_> = matches
+                .subcommand_matches("update")
+                .unwrap()
+                .get_many::<String>("targets")
+                .unwrap()
+                .map(String::as_str)
+                .collect();
+            assert_eq!(targets, ["npm", "cargo"]);
+        }
+    }
+}

@@ -138,9 +138,13 @@ Running `updt` starts a three-stage workflow:
 2. Select targets to upgrade.
 3. Run upgrades for selected targets.
 
-The check stage runs in parallel across enabled targets and prints results above an inline spinner with a completed-target count. Redirected output uses plain log lines. Selection uses an inline checkbox prompt, like a typical `npx` setup script. It does not open a full-screen TUI or switch to an alternate screen, so previous output stays in your terminal history. Available targets are checked by default; press Enter to confirm and start upgrading. The upgrade stage runs the underlying package manager commands and forwards their output. With redirected input or output, selection uses sequential `[Y/n]` prompts instead.
+The check stage runs in parallel across enabled targets and prints results above an inline spinner with a completed-target count. Redirected output uses plain log lines. Selection uses an inline checkbox prompt, like a typical `npx` setup script. It does not open a full-screen TUI or switch to an alternate screen, so previous output stays in your terminal history. Available targets are checked by default; press Enter to confirm and start upgrading. The upgrade stage runs the underlying package manager commands and forwards their output. If standard input, output, or error is redirected, selection uses sequential `[Y/n]` prompts instead.
 
 Each target has 60 seconds to complete its check. A timed-out target is skipped with its update status reported as unknown. In an interactive terminal, enter `y` and press Enter to retry all timed-out targets; each retry has the same 60-second limit. Non-interactive runs do not prompt, and an unresolved timeout causes a nonzero exit status, even if other detected updates are upgraded successfully. This limit applies to checks, not upgrades.
+
+An unresolved check failure also causes a nonzero exit status, even if other detected updates are upgraded successfully. Available updates can still be selected and upgraded.
+
+To avoid silently missing updates, Homebrew checks and npm checks reporting updates reject malformed JSON or log text mixed into their JSON output, and Cargo checks reject unrecognized output lines. Warnings on standard error do not invalidate Homebrew or npm JSON output.
 
 Immediately before selection, a pending-update checklist groups all detected updates by target and lists every known package or toolchain. The selector includes item counts and a short name preview; the full checklist stays in terminal history. Explicit `updt update ...` commands show the same checklist before upgrading. If a check only reports that updates exist, the checklist says details are unavailable instead of showing a misleading zero count. Check failures remain visible in the logs, with a reminder that the detected update list may be incomplete.
 

@@ -7,9 +7,7 @@ use tokio::fs;
 
 use crate::command::{command_exists, run_capture, run_cargo_install_update_capture, run_output};
 use crate::output::{MsgKind, log_pkg_line, package_text};
-use crate::parse::{
-    ScoopExportApp, first_json_payload, first_token, parse_cargo_list, parse_scoop_export_output,
-};
+use crate::parse::{ScoopExportApp, first_token, parse_cargo_list, parse_scoop_export_output};
 use crate::profile::parse_profile;
 use crate::state::{AppState, SystemProfile};
 
@@ -235,10 +233,11 @@ async fn check_brew_quiet(state: &mut AppState, logs: &mut Vec<String>) {
 }
 
 async fn load_brew_outdated_json(check_failed: &mut bool, logs: &mut Vec<String>) -> Option<Value> {
-    let Ok((status, output)) = run_capture("brew", &["outdated", "--json=v2"]).await else {
+    let Ok(result) = run_output("brew", &["outdated", "--json=v2"]).await else {
         mark_check_failed(check_failed, "brew", "检查失败: 无法执行 brew 命令.", logs);
         return None;
     };
+    let status = result.status.code().unwrap_or(-1);
     if status != 0 {
         mark_check_failed(
             check_failed,
@@ -248,14 +247,32 @@ async fn load_brew_outdated_json(check_failed: &mut bool, logs: &mut Vec<String>
         );
         return None;
     }
-    let Some(json_text) = first_json_payload(&output) else {
-        mark_check_failed(check_failed, "brew", "检查失败: 未找到 JSON 内容.", logs);
-        return None;
-    };
-    let Ok(root) = serde_json::from_str::<Value>(json_text) else {
+    let Ok(root) = serde_json::from_slice::<Value>(&result.stdout) else {
         mark_check_failed(check_failed, "brew", "检查失败: JSON 解析失败.", logs);
         return None;
     };
+    if ["formulae", "casks"]
+        .iter()
+        .any(|key| !root.get(*key).is_some_and(Value::is_array))
+    {
+        mark_check_failed(
+            check_failed,
+            "brew",
+            "检查失败: JSON 缺少 formulae 或 casks 数组.",
+            logs,
+        );
+        return None;
+    }
+    if ["formulae", "casks"].iter().any(|key| {
+        root[*key]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item.get("name").and_then(Value::as_str).is_none())
+    }) {
+        mark_check_failed(check_failed, "brew", "检查失败: JSON 条目缺少名称.", logs);
+        return None;
+    }
     Some(root)
 }
 
@@ -323,10 +340,12 @@ async fn load_npm_outdated_items(
     check_failed: &mut bool,
     logs: &mut Vec<String>,
 ) -> Option<Vec<String>> {
-    let Ok((status, output)) = run_capture("npm", NPM_OUTDATED_ARGS).await else {
+    let Ok(result) = run_output("npm", NPM_OUTDATED_ARGS).await else {
         mark_check_failed(check_failed, "npm", "检查失败: 无法执行 npm 命令.", logs);
         return None;
     };
+    let status = result.status.code().unwrap_or(-1);
+    let output = String::from_utf8_lossy(&result.stdout);
     if status == 0 {
         return Some(Vec::new());
     }
@@ -339,16 +358,13 @@ async fn load_npm_outdated_items(
         );
         return None;
     }
-    let Some(json_text) = first_json_payload(&output) else {
-        mark_check_failed(check_failed, "npm", "检查失败: JSON 解析失败.", logs);
-        return None;
-    };
-    let Ok(root) = serde_json::from_str::<Value>(json_text) else {
+    let Ok(root) = serde_json::from_str::<Value>(output.trim()) else {
         mark_check_failed(check_failed, "npm", "检查失败: JSON 解析失败.", logs);
         return None;
     };
     let Some(obj) = root.as_object() else {
-        return Some(Vec::new());
+        mark_check_failed(check_failed, "npm", "检查失败: JSON 顶层不是对象.", logs);
+        return None;
     };
     Some(obj.keys().cloned().collect())
 }

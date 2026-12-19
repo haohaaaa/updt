@@ -6,10 +6,11 @@ use crate::state::{AppState, SystemProfile};
 
 pub async fn parse_profile(state: &mut AppState) {
     let prefix = env::var("PREFIX").unwrap_or_default();
-    state.is_termux = prefix.contains("com.termux")
-        || fs::metadata("/data/data/com.termux/files/usr/bin/pkg")
-            .await
-            .is_ok();
+    state.is_termux = env::consts::OS != "macos"
+        && (prefix.contains("com.termux")
+            || fs::metadata("/data/data/com.termux/files/usr/bin/pkg")
+                .await
+                .is_ok());
     state.is_arch_linux = fs::metadata("/etc/arch-release").await.is_ok();
     state.is_asahi_linux = if env::consts::OS == "linux" {
         let release = fs::read_to_string("/etc/os-release")
@@ -70,6 +71,9 @@ fn detect_profile(
     is_arch_linux: bool,
     is_asahi_linux: bool,
 ) -> SystemProfile {
+    if os == "macos" {
+        return SystemProfile::Macos;
+    }
     if is_termux {
         return SystemProfile::Termux;
     }
@@ -154,6 +158,14 @@ mod tests {
     use crate::state::{AppState, SystemProfile, profile_name};
 
     #[test]
+    fn macos_profile_takes_precedence_over_termux_markers() {
+        assert_eq!(
+            detect_profile("macos", true, false, false),
+            SystemProfile::Macos
+        );
+    }
+
+    #[test]
     fn recognizes_fedora_asahi_remix_release_id() {
         let release = "NAME=\"Fedora Linux Asahi Remix\"\nID=fedora-asahi-remix\nID_LIKE=fedora\n";
 
@@ -208,5 +220,37 @@ mod tests {
         assert!(!state.enable.paru);
         assert!(!state.enable.pacman);
         assert!(!state.enable.pkg);
+    }
+
+    #[test]
+    fn profile_target_matrix_matches_documented_defaults() {
+        use crate::state::{TARGET_IDS, target_enabled};
+
+        for (profile, expected) in [
+            (SystemProfile::Macos, vec!["brew", "npm", "cargo", "rustup"]),
+            (
+                SystemProfile::Windows,
+                vec!["npm", "cargo", "rustup", "scoop"],
+            ),
+            (
+                SystemProfile::Arch,
+                vec!["npm", "cargo", "rustup", "paru", "flatpak", "pacman"],
+            ),
+            (
+                SystemProfile::Asahi,
+                vec!["npm", "cargo", "rustup", "flatpak", "dnf"],
+            ),
+            (SystemProfile::Termux, vec!["npm", "cargo", "pkg"]),
+            (SystemProfile::Unknown, vec![]),
+        ] {
+            let mut state = AppState::default();
+            apply_profile_policy(&mut state, profile);
+            let actual: Vec<_> = TARGET_IDS
+                .iter()
+                .copied()
+                .filter(|id| target_enabled(&state, id))
+                .collect();
+            assert_eq!(actual, expected, "{}", profile_name(profile));
+        }
     }
 }

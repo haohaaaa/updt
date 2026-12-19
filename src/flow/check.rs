@@ -113,7 +113,10 @@ async fn finish_check_workers(
                     )],
                 );
             }
-            Err(err) => eprintln!("[check] 检查任务异常: {err}"),
+            Err(err) => {
+                state.check_worker_failed = true;
+                eprintln!("[check] 检查任务异常: {err}");
+            }
         }
     }
     logs_map
@@ -218,11 +221,12 @@ pub fn build_upgradable_targets(state: &AppState) -> Vec<String> {
 }
 
 pub fn any_check_failed(state: &AppState) -> bool {
-    TARGET_IDS.iter().any(|target| {
-        target_state_flags(state, target)
-            .map(|flags| flags.check_failed)
-            .unwrap_or(false)
-    })
+    state.check_worker_failed
+        || TARGET_IDS.iter().any(|target| {
+            target_state_flags(state, target)
+                .map(|flags| flags.check_failed)
+                .unwrap_or(false)
+        })
 }
 
 pub async fn cargo_update_missing(state: &AppState) -> bool {
@@ -276,12 +280,23 @@ fn summarize_checked_target_status(
 
 #[cfg(test)]
 mod tests {
-    use super::{check_with_timeout, finish_check_workers, summarize_target_status};
+    use super::{
+        any_check_failed, check_with_timeout, finish_check_workers, summarize_target_status,
+    };
     use crate::checks::CheckResult;
     use crate::output::MsgKind;
     use crate::state::AppState;
     use std::time::Duration;
     use tokio::task::JoinSet;
+
+    #[tokio::test]
+    async fn worker_panic_records_check_failure() {
+        let mut workers = JoinSet::new();
+        workers.spawn(async { panic!("synthetic check worker failure") });
+        let mut state = AppState::default();
+        finish_check_workers(&mut state, workers).await;
+        assert!(any_check_failed(&state));
+    }
 
     #[tokio::test]
     async fn timeout_does_not_block_other_results_and_retry_clears_it() {

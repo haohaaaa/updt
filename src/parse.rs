@@ -59,13 +59,20 @@ pub fn first_token(line: &str) -> Option<String> {
 }
 
 pub fn parse_cargo_list(output: &str) -> Result<Vec<String>, ()> {
+    if output.trim().is_empty() {
+        return Err(());
+    }
     let mut pkgs = Vec::new();
+    let mut has_list = false;
     for raw in output.lines() {
+        let line = raw.trim();
+        let fields: Vec<_> = line.split_whitespace().collect();
+        has_list |= cargo_list_header(&fields) || cargo_package_row_shape(&fields);
         if let Some(pkg) = parse_cargo_list_line(raw)? {
             pkgs.push(pkg);
         }
     }
-    Ok(pkgs)
+    if has_list { Ok(pkgs) } else { Err(()) }
 }
 
 fn parse_cargo_list_line(raw: &str) -> Result<Option<String>, ()> {
@@ -80,13 +87,19 @@ fn parse_cargo_list_line(raw: &str) -> Result<Option<String>, ()> {
 fn cargo_list_line_ignored(line: &str) -> bool {
     line.is_empty()
         || line.starts_with("Polling registry ")
-        || line.split_whitespace().collect::<Vec<_>>().as_slice()
-            == ["Package", "Installed", "Latest", "Needs", "update"]
+        || line.starts_with("Updating registry ")
+        || line.starts_with("Updating git repository ")
+        || line.starts_with("warning:")
+        || cargo_list_header(&line.split_whitespace().collect::<Vec<_>>())
+}
+
+fn cargo_list_header(parts: &[&str]) -> bool {
+    parts == ["Package", "Installed", "Latest", "Needs", "update"]
 }
 
 fn parse_cargo_package_row(parts: &[&str]) -> Result<Option<String>, ()> {
     if !cargo_package_row_shape(parts) {
-        return Ok(None);
+        return Err(());
     }
     cargo_package_update(parts[0], parts[3])
 }
@@ -399,5 +412,21 @@ tlrc            v1.13.1    v1.13.1   No
             "updt".to_string(),
         ];
         assert_eq!(super::parse_cargo_list(output), Ok(expected));
+    }
+
+    #[test]
+    fn rejects_unrecognized_cargo_update_output() {
+        assert_eq!(super::parse_cargo_list(" \n"), Err(()));
+        assert_eq!(
+            super::parse_cargo_list("Polling registry 'example'\nwarning: retry\n"),
+            Err(())
+        );
+        assert_eq!(super::parse_cargo_list("unexpected output\n"), Err(()));
+        assert_eq!(super::parse_cargo_list("example 1.0 2.0 Yes\n"), Err(()));
+        assert_eq!(
+            super::parse_cargo_list("Package Installed Latest Needs update\n"),
+            Ok(vec![])
+        );
+        assert_eq!(super::parse_cargo_list("example v1 v1 No\n"), Ok(vec![]));
     }
 }

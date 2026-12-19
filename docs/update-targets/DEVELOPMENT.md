@@ -7,6 +7,10 @@
 ## 相关资料
 
 - [Homebrew 规格](homebrew-SPEC.md)：修改 Brew 的检查、升级命令或自更新 cask 处理时必读。
+- [macOS 更新目标规格](macos-SPEC.md)：修改 macOS 默认目标或缺失工具处理时必读。
+- [共享更新目标规格](shared-SPEC.md)：修改 npm、Cargo 或 rustup 的共享检查和升级行为时必读。
+- [检查失败退出状态规格](check-failure-SPEC.md)：修改检查失败、超时或整体退出状态时必读。
+- [macOS 规格迁移路线图](macos-ROADMAP.md)：规划和跟踪 macOS 行为的规格与验收。
 - [旧行为迁移记录](legacy-behavior-RESEARCH.md)：迁移其他目标的行为时查阅已发现的入口、证据及未确认事项。
 - [用户说明](../../README.md#supported-update-targets)：查阅目标列表、平台默认值和运行要求。
 

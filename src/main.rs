@@ -55,7 +55,9 @@ async fn run_app() -> i32 {
         .timed_out_checks
         .iter()
         .any(|target| target == "cargo");
-    offer_install_cargo_update(&mut ctx.state).await;
+    if !offer_install_cargo_update(&mut ctx.state).await {
+        return interrupted_exit_code(&ctx.state);
+    }
     if !cargo_was_timed_out
         && ctx
             .state
@@ -65,8 +67,14 @@ async fn run_app() -> i32 {
     {
         retry_timed_out_checks(&mut ctx.state).await;
     }
-    offer_install_cargo_binstall(&ctx.state).await;
+    if !offer_install_cargo_binstall(&ctx.state).await {
+        return interrupted_exit_code(&ctx.state);
+    }
     finish_after_checks(&mut ctx).await
+}
+
+fn interrupted_exit_code(state: &AppState) -> i32 {
+    i32::from(any_check_failed(state) || !state.timed_out_checks.is_empty())
 }
 
 async fn retry_timed_out_checks(state: &mut AppState) {
@@ -181,7 +189,7 @@ async fn finish_after_checks(ctx: &mut RunContext) -> i32 {
     }
     let selected_targets = select_after_checks(ctx, &upgradable_targets).await;
     let code = selected_upgrade_exit_code(&ctx.state, &selected_targets).await;
-    if !ctx.state.timed_out_checks.is_empty() {
+    if any_check_failed(&ctx.state) || !ctx.state.timed_out_checks.is_empty() {
         1
     } else {
         code
@@ -232,4 +240,43 @@ async fn selected_upgrade_exit_code(state: &AppState, selected_targets: &[String
     }
 
     upgrade_exit_code(state, selected_targets).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AppState, RunContext, finish_after_checks, interrupted_exit_code};
+
+    #[test]
+    fn interrupted_exit_preserves_failure_and_timeout_status() {
+        let mut state = AppState::default();
+        assert_eq!(interrupted_exit_code(&state), 0);
+        state.timed_out_checks.push("brew".into());
+        assert_eq!(interrupted_exit_code(&state), 1);
+        state.timed_out_checks.clear();
+        state.brew.check_failed = true;
+        assert_eq!(interrupted_exit_code(&state), 1);
+    }
+
+    #[tokio::test]
+    async fn check_failure_returns_nonzero_even_when_no_update_is_selected() {
+        let mut state = AppState::default();
+        state.brew.check_failed = true;
+        state.npm.has_updates = true;
+        let mut context = RunContext {
+            state,
+            requested_updates: vec!["brew".into()],
+            start_time: String::new(),
+        };
+        assert_eq!(finish_after_checks(&mut context).await, 1);
+    }
+
+    #[tokio::test]
+    async fn no_updates_and_no_failures_returns_zero() {
+        let mut context = RunContext {
+            state: AppState::default(),
+            requested_updates: vec!["npm".into()],
+            start_time: String::new(),
+        };
+        assert_eq!(finish_after_checks(&mut context).await, 0);
+    }
 }

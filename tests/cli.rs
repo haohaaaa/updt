@@ -1,5 +1,7 @@
 use assert_cmd::{Command, cargo::cargo_bin_cmd};
+use std::fs;
 use std::time::Duration;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 fn cli() -> Command {
     let mut command = cargo_bin_cmd!("updt");
@@ -77,12 +79,42 @@ fn completions_require_a_supported_shell() {
 }
 
 #[test]
-fn invalid_update_targets_fail_before_any_checks() {
+fn fish_installs_and_refreshes_generated_completion_in_isolated_config() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let config =
+        std::env::temp_dir().join(format!("updt-fish-test-{}-{unique}", std::process::id()));
+    let path = config.join("fish/completions/updt.fish");
+    let generated = cli().args(["completions", "fish"]).output().unwrap();
+    assert!(generated.status.success());
+
     cli()
-        .args(["update", "unsupported"])
+        .arg("fish")
+        .env("XDG_CONFIG_HOME", &config)
         .assert()
-        .code(2)
-        .stdout("");
+        .success();
+    assert_eq!(fs::read(&path).unwrap(), generated.stdout);
+
+    fs::write(&path, "outdated generated completion").unwrap();
+    cli()
+        .arg("fish")
+        .env("XDG_CONFIG_HOME", &config)
+        .assert()
+        .success();
+    assert_eq!(fs::read(&path).unwrap(), generated.stdout);
+}
+
+#[test]
+fn invalid_update_targets_fail_before_any_checks() {
+    for args in [
+        vec!["update"],
+        vec!["update", "unsupported"],
+        vec!["update", "npm,,cargo"],
+    ] {
+        cli().args(args).assert().code(2).stdout("");
+    }
 }
 
 #[test]

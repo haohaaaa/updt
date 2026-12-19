@@ -1485,6 +1485,16 @@ mod tests {
     use crate::parse::ScoopExportApp;
 
     #[test]
+    fn macos_targets_follow_fixed_upgrade_order() {
+        let requested = ["rustup", "cargo", "npm", "brew"].map(str::to_string);
+        let actual: Vec<_> =
+            super::selected_standard_targets(super::PRE_PACMAN_STANDARD_TARGETS, &requested)
+                .map(|target| target.id)
+                .collect();
+        assert_eq!(actual, ["brew", "npm", "cargo", "rustup"]);
+    }
+
+    #[test]
     fn merging_upgrade_outcomes_keeps_all_deferred_tasks() {
         let mut outcome = super::StandardUpgradeOutcome::from_cargo(super::CargoUpgradeOutcome {
             failed: false,

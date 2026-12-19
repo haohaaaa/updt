@@ -34,6 +34,8 @@ jobs:
   rust:
     name: Rust (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    env:
+      UPDT_INSTALL_FISH_COMPLETION: '0'
     strategy:
       fail-fast: false
       matrix:
@@ -54,4 +56,11 @@ jobs:
         run: cargo clippy --all-targets --all-features -- -D warnings
 
       - name: Run tests
-        run: cargo test
+        run: cargo test --locked
+
+      - name: Verify macOS build and timeout behavior
+        if: runner.os == 'macOS'
+        run: |
+          cargo test --locked --test fish_build -- --ignored
+          cargo test --locked --test homebrew timed_out_brew_check_returns_nonzero_without_upgrading -- --ignored
+          cargo test --locked --test cli_workflow timed_out_check_can_be_retried_interactively -- --ignored

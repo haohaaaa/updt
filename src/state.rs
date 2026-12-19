@@ -68,6 +68,7 @@ pub struct EnablePolicy {
 #[derive(Default, Clone)]
 pub struct AppState {
     pub timed_out_checks: Vec<String>,
+    pub check_worker_failed: bool,
     pub brew: BrewState,
     pub npm: TargetBucketState,
     pub cargo: CargoState,
