@@ -221,7 +221,7 @@ async fn check_brew_quiet(state: &mut AppState, logs: &mut Vec<String>) {
     }
     logs.push(log_pkg_line(
         "brew",
-        "正在检查可升级项 (brew outdated --greedy --json=v2)...",
+        "正在检查可升级项 (brew outdated --json=v2)...",
         MsgKind::Info,
     ));
 
@@ -235,8 +235,7 @@ async fn check_brew_quiet(state: &mut AppState, logs: &mut Vec<String>) {
 }
 
 async fn load_brew_outdated_json(check_failed: &mut bool, logs: &mut Vec<String>) -> Option<Value> {
-    let Ok((status, output)) = run_capture("brew", &["outdated", "--greedy", "--json=v2"]).await
-    else {
+    let Ok((status, output)) = run_capture("brew", &["outdated", "--json=v2"]).await else {
         mark_check_failed(check_failed, "brew", "检查失败: 无法执行 brew 命令.", logs);
         return None;
     };
@@ -244,7 +243,7 @@ async fn load_brew_outdated_json(check_failed: &mut bool, logs: &mut Vec<String>
         mark_check_failed(
             check_failed,
             "brew",
-            &format!("检查失败 (brew outdated --greedy --json=v2, exit {status})."),
+            &format!("检查失败 (brew outdated --json=v2, exit {status})."),
             logs,
         );
         return None;

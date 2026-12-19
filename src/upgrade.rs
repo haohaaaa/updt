@@ -328,8 +328,8 @@ async fn upgrade_brew() -> bool {
         }
     }
 
-    print_command("brew upgrade --greedy");
-    match run_inherit("brew", &["upgrade", "--greedy"]).await {
+    print_command("brew upgrade");
+    match run_inherit("brew", &["upgrade"]).await {
         Ok(true) => {
             println!("[brew] 升级完成.");
             true
